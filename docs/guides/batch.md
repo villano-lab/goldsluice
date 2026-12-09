@@ -137,7 +137,7 @@ output_format = "root"             # "parquet" is the default
 root_detector = 1                  # N of the zip<N> tree: required, never assumed
 ```
 
-There is one file per series and dump, `<series>_<dump>.root`, with `rqDir/eventTree` (`SeriesNumber`, `DumpNumber`, `EventNumber`) and `rqDir/zip<N>` row-aligned, every branch a `double`, as in the real RQ files. The branches keep **our names**, `Side2pC_adc_max` and not the collaboration's `PAS1max`: ROOT is only the container. The provenance of the run is stored as the string `infoDir/goldsluice`. The ledger, the chunks and the output-location guard work as for Parquet.
+There is one file per series and dump, `<series>_<dump>.root`, with `rq/events` (`series`, `dump`, `event`) and `rq/det<N>` row-aligned, every branch a `double`, as in the real RQ files. The branches keep **our names**, `Side2pC_adc_max` and not the collaboration's `PAS1max`: ROOT is only the container. The provenance of the run is stored as the string `infoDir/goldsluice`. The ledger, the chunks and the output-location guard work as for Parquet.
 
 Read the files back with the RQ reader of goldpan (`Dataset.processed()` reads Parquet output only, and says so):
 
@@ -148,6 +148,14 @@ from goldpan.adapters import rq_root
 t = rq_root.read(Path.home() / "goldsluice-output" / "r76-root", detector=1)
 t["Side2pC_adc_max"]        # one record per event
 ```
+
+To give the directory, the trees and the keys other names, add `root_layout` under `[dataset]` and read with the same names (`layout=` of `rq_root.read`, or `[rq.layout]` of an analysis):
+
+```toml
+root_layout = { directory = "rqDir", event_tree = "eventTree", detector_tree = "zip{n}", series = "SeriesNumber", dump = "DumpNumber", event = "EventNumber" }
+```
+
+The keys you leave out keep the defaults.
 
 `root_detector = 1` is **our choice** for the NaI detector of Run 76: the number is not in the raw data, so it lives in the definition file; use the same one in every definition of that detector. (The collaboration's Z7 files have `zip7` and `zip14`.) The commented lines in `examples/r76.dataset.toml` show the same two keys.
 

@@ -6,6 +6,14 @@ goldsluice was the folder `goldsluice/` of [NSDF-Data](https://github.com/villan
 
 ## [Unreleased]
 
+### Added
+
+- ROOT output follows `[dataset] root_layout` of the definition (goldpan 0.4, dataset format 9): the names of the directory, the trees and the keys, so an analysis can read it under its own names. A step's `channels` may be a group of the definition's `[groups]` table.
+
+### Changed
+
+- **Breaking with goldpan 0.4:** the default names inside ROOT output are `rq/events`, `rq/det<N>` and `series`, `dump`, `event` (they were `rqDir/eventTree`, `rqDir/zip<N>`, `SeriesNumber`, `DumpNumber`, `EventNumber`). To keep the old names write `root_layout = { directory = "rqDir", event_tree = "eventTree", detector_tree = "zip{n}", series = "SeriesNumber", dump = "DumpNumber", event = "EventNumber" }` under `[dataset]`. (`root_layout` and `[groups]` need goldpan 0.4; with goldpan 0.3 nothing changes.)
+
 ## [0.1.3] - 2026-11-06
 
 No change to the code: the package is the code of 0.1.2. This release publishes the guide pages of the documentation.

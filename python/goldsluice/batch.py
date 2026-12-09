@@ -340,7 +340,7 @@ def run(spec_path, *, chunk: int = 1000, force: bool = False, backend: str = "ru
                 if not step.applies_to(source.name):
                     continue
                 params = step.resolve(ev.detector.readout.segment("main").config)
-                for ch in step.channel_names(ev.detector):
+                for ch in step.channel_names(ev.detector, *([spec.groups] if hasattr(spec, "groups") else [])):
                     if step.input is None:
                         data = ev.trace(ch)
                     elif (step.input, ch) in traces:
@@ -378,7 +378,7 @@ def run(spec_path, *, chunk: int = 1000, force: bool = False, backend: str = "ru
         t2 = time.perf_counter()
         if spec.output_format == "root":
             from goldpan.adapters import rq_root              # needs uproot (goldpan[root])
-            rq_root.write(events, out, detector=spec.root_detector)      # one file per dump: nothing shared
+            rq_root.write(events, out, detector=spec.root_detector, **({"layout": spec.root_layout} if getattr(spec, "root_layout", None) is not None else {}))      # one file per dump: nothing shared
         else:
             parquet.write(events, out)                        # updates the manifest under its own lock
         fr.write_s = time.perf_counter() - t2

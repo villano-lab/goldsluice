@@ -11,6 +11,7 @@ import awkward as ak
 from goldpan.adapters import parquet
 from goldpan.config import PulseConfig
 from goldpan.data import ChannelInfo, Detector, Events, Readout
+from goldpan import dataset
 from goldpan.dataset import Dataset, output_status as dataset_status
 
 from goldsluice import batch
@@ -256,6 +257,37 @@ def test_a_batch_run_can_write_rq_style_root_files_with_our_names(tmp_path):
     assert [f.skipped for f in batch.run(spec, progress=None).files] == [True, True]                 # the ledger works for ROOT too
     with pytest.raises(ValueError, match="rq_root.read"):
         Dataset.open(spec).processed()
+
+
+needs_format_9 = pytest.mark.skipif(getattr(dataset, "FORMAT_VERSION", 0) < 9, reason="needs goldpan 0.4 (dataset format 9)")
+
+
+@needs_format_9
+def test_root_output_uses_the_layout_of_the_definition(tmp_path):
+    pytest.importorskip("uproot")
+    from goldpan.adapters import rq_root
+    files = make_raw(tmp_path / "raw", dumps=(("24260424_145101", "F0001", 7),))
+    spec = write_spec(tmp_path / "toy.dataset.toml", files)
+    layout = '{ directory = "rqDir", event_tree = "eventTree", detector_tree = "zip{n}", series = "SeriesNumber" }'
+    spec.write_text(spec.read_text(encoding="utf-8").replace(
+        'output = "out"', 'output = "out"\noutput_format = "root"\nroot_detector = 3\nroot_layout = ' + layout), encoding="utf-8")
+    batch.run(spec, progress=None)
+    names = dict(directory="rqDir", event_tree="eventTree", detector_tree="zip{n}", series="SeriesNumber")
+    assert len(rq_root.read(tmp_path / "out", detector=3, layout=names)) == 7
+    with pytest.raises(KeyError, match="layout"):
+        rq_root.read(tmp_path / "out", detector=3)                                      # the default names are not in these files
+
+
+@needs_format_9
+def test_a_step_can_name_a_group_of_the_definition(tmp_path):
+    files = make_raw(tmp_path / "raw")
+    spec = write_spec(tmp_path / "toy.dataset.toml", files)
+    text = spec.read_text(encoding="utf-8")
+    assert 'channels = "role:phonon"' in text, "the toy definition changed: update this test"
+    spec.write_text('[groups]\n"P*" = ["A", "B"]\n\n' + text.replace('channels = "role:phonon"', 'channels = "P*"'), encoding="utf-8")
+    batch.run(spec, progress=None)
+    q = Dataset.open(spec).processed().quantities
+    assert {"A", "B"} <= set(ak.fields(q)) and "adc_max" in ak.fields(q["A"])
 
 
 def test_what_the_adapter_knows_about_each_event_is_in_the_output_not_only_the_key(tmp_path):
