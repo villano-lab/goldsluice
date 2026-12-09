@@ -33,15 +33,15 @@ python -m goldsluice run r76.dataset.toml            # process what is new or ch
 
 ```python
 from goldpan.dataset import Dataset
+from goldpan import rqdata
 
-ds = Dataset.open("r76.dataset.toml")
-ev = ds.read()                                  # the pulses with the processed quantities attached (one Events)
-q = ds.processed()                              # only the processed quantities: small, no pulses
-ev.quantities["Side2pA"]["current_max"]
+ev = Dataset.open("r76.dataset.toml").read()    # the pulses with the processed quantities attached (one Events)
+ev.quantities["Side2pA_current_max"]
+rq = rqdata.load("07221203_2025", ["Side2pA_current_max"], definition="r76.dataset.toml")   # the quantities only: small, no pulses
 ```
 
 `run` reads each raw file in chunks, applies every step to the channels it names with the Rust kernels and writes the quantities (one
-record per channel, keyed by series, dump and event; no pulses) into the `output` of the definition, a goldpan Parquet dataset. A
+column per channel and quantity, keyed by series, dump and event; no pulses) into the `output` of the definition, a goldpan Parquet dataset. A
 ledger (`_goldsluice.json`) records what was done for each raw file, so a second run does only what changed (a definition, a raw file, or an algorithm or reader it uses whose `REVISION` was raised), and every output file
 carries its provenance in its metadata. The report gives the time of every phase: reading is usually most of it, the Rust kernels
 the least (6000 events of 4096 samples, 3 channels: 1.2 s reading, 0.05 s in `peak`, 0.1 s writing).

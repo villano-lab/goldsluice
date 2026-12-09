@@ -63,13 +63,12 @@ def test_run_writes_the_quantities_of_every_phonon_channel_and_goldpan_reads_the
     ds = Dataset.open(spec)
     q = ds.processed()
     assert q.n_events == 12 and not q.traces
-    assert set(ak.fields(q.quantities)) == {"series", "dump", "event", "A", "B"}          # the charge channel is not processed
-    assert ak.fields(q.quantities["A"]) == ["adc_max", "current_max"]
+    assert set(q.quantities) == {"series", "dump", "event", "A_adc_max", "A_current_max", "B_adc_max", "B_current_max"}   # not the charge channel
     raw = Events.concatenate(*[parquet.read(f) for f in files])
     for ch in "AB":
-        np.testing.assert_allclose(q.quantities[ch]["adc_max"], raw.trace(ch).max(axis=1))
+        np.testing.assert_allclose(q.quantities[f"{ch}_adc_max"], raw.trace(ch).max(axis=1))
         baseline = raw.trace(ch)[:, 10:1000].mean(axis=1)
-        np.testing.assert_allclose(q.quantities[ch]["current_max"], (raw.trace(ch).max(axis=1) - baseline) * AMPS, rtol=1e-12)
+        np.testing.assert_allclose(q.quantities[f"{ch}_current_max"], (raw.trace(ch).max(axis=1) - baseline) * AMPS, rtol=1e-12)
     meta = parquet.read(tmp / "out").meta["goldsluice"]
     assert meta["steps"][0]["algorithm"] == "peak" and meta["backend"] == "rust" and "compute.peak" in meta["timing_s"]
 
@@ -79,9 +78,9 @@ def test_dataset_read_gives_the_pulses_with_the_processed_quantities(setup):
     batch.run(spec, progress=None)
     ev = Dataset.open(spec).read()
     assert ev.n_events == 12 and sorted(ev.traces) == [("A", "main"), ("B", "main"), ("Q", "main")]
-    np.testing.assert_array_equal(ev.quantities["A"]["adc_max"], ev.trace("A").max(axis=1))
+    np.testing.assert_array_equal(ev.quantities["A_adc_max"], ev.trace("A").max(axis=1))
     pulses_only = Dataset.open(spec).read(processed=False)
-    assert "A" not in ak.fields(pulses_only.quantities)
+    assert "A_adc_max" not in pulses_only.quantities
 
 
 def test_reading_before_the_batch_run_says_what_to_do(setup):
@@ -100,7 +99,7 @@ def test_a_second_run_skips_unchanged_files_and_a_changed_parameter_redoes_them(
     assert not any(f.skipped for f in batch.run(spec, progress=None).files)
     q = Dataset.open(spec).processed()
     raw = parquet.read(files[0])
-    np.testing.assert_allclose(q.quantities["A"]["current_max"][:7],
+    np.testing.assert_allclose(q.quantities["A_current_max"][:7],
                                (raw.trace("A").max(axis=1) - raw.trace("A")[:, 20:1000].mean(axis=1)) * AMPS, rtol=1e-12)
 
 
@@ -170,9 +169,9 @@ def test_a_changed_raw_file_is_processed_again(setup):
 def test_chunks_give_the_same_result_as_one_piece(setup):
     tmp, files, spec = setup
     batch.run(spec, chunk=1000, progress=None)
-    whole = Dataset.open(spec).processed().quantities.to_list()
+    whole = Dataset.open(spec).processed().quantities
     batch.run(spec, chunk=3, force=True, progress=None)
-    assert Dataset.open(spec).processed().quantities.to_list() == whole
+    assert Dataset.open(spec).processed().quantities.equals(whole)
 
 
 def test_the_python_backend_gives_the_same_numbers(setup):
@@ -183,7 +182,7 @@ def test_the_python_backend_gives_the_same_numbers(setup):
     py = Dataset.open(spec).processed().quantities
     for ch in "AB":
         for name in ("adc_max", "current_max"):
-            np.testing.assert_allclose(ak.to_numpy(py[ch][name]), ak.to_numpy(rust[ch][name]), rtol=1e-12)
+            np.testing.assert_allclose(py[f"{ch}_{name}"], rust[f"{ch}_{name}"], rtol=1e-12)
 
 
 def test_the_report_has_the_timing_of_every_phase(setup):
@@ -198,7 +197,7 @@ def test_two_steps_may_not_give_the_same_quantity_to_a_channel(setup):
     step = ('[[processing]]\nalgorithm = "peak"\nchannels = "all"\n[processing.params]\nglitch_samples = 1\n'
             'pretrigger_samples = 100\namps_per_adc = 1.0\n') * 2
     spec = write_spec(tmp / "dup.dataset.toml", files, steps=step.replace("[[processing]]", "\n[[processing]]"))
-    with pytest.raises(ValueError, match="from two steps"):
+    with pytest.raises(ValueError, match="two steps give"):
         batch.run(spec, progress=None)
 
 
@@ -249,7 +248,7 @@ def test_a_batch_run_can_write_rq_style_root_files_with_our_names(tmp_path):
     assert report.n_events == 12
     assert sorted(p.name for p in (tmp / "out").glob("*.root")) == ["24260424_145101_F0001.root", "24260424_145101_F0002.root"]
     t = rq_root.read(tmp / "out", detector=3)
-    assert len(t) == 12 and "A_adc_max" in t.fields and "B_current_max" in t.fields and "Q_adc_max" not in t.fields
+    assert t.n_events == 12 and "A_adc_max" in t and "B_current_max" in t and "Q_adc_max" not in t
     raw = Events.concatenate(*[parquet.read(f) for f in files])
     np.testing.assert_allclose(ak.to_numpy(t["A_adc_max"]), raw.trace("A").max(axis=1))
     with uproot.open(tmp / "out" / "24260424_145101_F0001.root") as f:
@@ -273,7 +272,7 @@ def test_root_output_uses_the_layout_of_the_definition(tmp_path):
         'output = "out"', 'output = "out"\noutput_format = "root"\nroot_detector = 3\nroot_layout = ' + layout), encoding="utf-8")
     batch.run(spec, progress=None)
     names = dict(directory="rqDir", event_tree="eventTree", detector_tree="zip{n}", series="SeriesNumber")
-    assert len(rq_root.read(tmp_path / "out", detector=3, layout=names)) == 7
+    assert rq_root.read(tmp_path / "out", detector=3, layout=names).n_events == 7
     with pytest.raises(KeyError, match="layout"):
         rq_root.read(tmp_path / "out", detector=3)                                      # the default names are not in these files
 
@@ -287,7 +286,7 @@ def test_a_step_can_name_a_group_of_the_definition(tmp_path):
     spec.write_text('[groups]\n"P*" = ["A", "B"]\n\n' + text.replace('channels = "role:phonon"', 'channels = "P*"'), encoding="utf-8")
     batch.run(spec, progress=None)
     q = Dataset.open(spec).processed().quantities
-    assert {"A", "B"} <= set(ak.fields(q)) and "adc_max" in ak.fields(q["A"])
+    assert {"A_adc_max", "B_adc_max"} <= set(q)
 
 
 def test_what_the_adapter_knows_about_each_event_is_in_the_output_not_only_the_key(tmp_path):
@@ -295,8 +294,8 @@ def test_what_the_adapter_knows_about_each_event_is_in_the_output_not_only_the_k
     spec = write_spec(tmp_path / "toy.dataset.toml", files)
     batch.run(spec, progress=None)
     q = Dataset.open(spec).processed().quantities
-    assert set(ak.fields(q)) == {"series", "dump", "event", "trigger_type", "A", "B"}
-    assert q["trigger_type"].to_list() == (["Physics", "Unknown"] * 7)[:7] + (["Physics", "Unknown"] * 5)[:5]     # verbatim, not interpreted
+    assert set(q) == {"series", "dump", "event", "trigger_type", "A_adc_max", "A_current_max", "B_adc_max", "B_current_max"}
+    assert q["trigger_type"].tolist() == (["Physics", "Unknown"] * 7)[:7] + (["Physics", "Unknown"] * 5)[:5]     # verbatim, not interpreted
 
 
 def test_a_batch_run_to_root_writes_the_trigger_type_as_a_number_in_the_event_tree(tmp_path):
@@ -308,8 +307,8 @@ def test_a_batch_run_to_root_writes_the_trigger_type_as_a_number_in_the_event_tr
                     encoding="utf-8")
     batch.run(spec, progress=None)
     t = rq_root.read(tmp_path / "out", detector=3)
-    assert len(t) == 7 and "A_adc_max" in t.fields
-    assert t["trigger_type"].to_list() == [{"Physics": 1, "Unknown": 0}[x] for x in (["Physics", "Unknown"] * 7)[:7]]
+    assert t.n_events == 7 and "A_adc_max" in t
+    assert t["trigger_type"].tolist() == [{"Physics": 1, "Unknown": 0}[x] for x in (["Physics", "Unknown"] * 7)[:7]]
     with uproot.open(tmp_path / "out" / "24260424_145101_F0001.root") as f:
         assert json.loads(str(f["infoDir/trigger_types"]))["Physics"] == 1                       # the table travels with the file
 
@@ -346,10 +345,10 @@ def test_a_step_reads_the_trace_an_earlier_step_gave_and_the_suffix_keeps_the_na
     spec = write_spec(tmp_path / "toy.dataset.toml", files, steps="\n".join([RAW_PEAK, SHIFT, SHIFTED_PEAK]))
     batch.run(spec, backend="python", progress=None)
     q = Dataset.open(spec).processed().quantities
-    assert set(ak.fields(q["A"])) == {"adc_max", "current_max", "adc_max_shifted", "current_max_shifted"}
-    np.testing.assert_allclose(q["A"]["adc_max_shifted"], q["A"]["adc_max"] + 100.0, rtol=1e-12)
-    np.testing.assert_allclose(q["A"]["current_max_shifted"], q["A"]["current_max"], rtol=1e-9)        # the baseline moved with it
-    assert "shifted" not in ak.fields(q["A"]) and "trace" not in ak.fields(q["A"])                     # a transform writes no quantity
+    assert {k for k in q if k.startswith("A_")} == {"A_adc_max", "A_current_max", "A_adc_max_shifted", "A_current_max_shifted"}
+    np.testing.assert_allclose(q["A_adc_max_shifted"], q["A_adc_max"] + 100.0, rtol=1e-12)
+    np.testing.assert_allclose(q["A_current_max_shifted"], q["A_current_max"], rtol=1e-9)        # the baseline moved with it
+    assert "A_shifted" not in q and "A_trace" not in q                     # a transform writes no quantity
 
 
 def test_the_name_input_and_suffix_of_a_step_are_in_the_provenance_and_change_the_fingerprint(tmp_path, offset_algorithm):
@@ -403,11 +402,11 @@ def test_the_run_metadata_is_joined_at_read_time_so_a_change_of_a_value_does_not
     spec.write_text(spec.read_text(encoding="utf-8").replace('output = "out"', 'output = "out"\nmetadata = "series.csv"'), encoding="utf-8")
     assert not any(f.skipped for f in batch.run(spec, progress=None).files)
     q = Dataset.open(spec).processed().quantities
-    assert q["hv_v"].to_list() == [0.0] * 4 + [-34.0] * 3 and q["trigger"].to_list() == ["DCRC1pA 2"] * 4 + ["DCRC1pA 100"] * 3
+    assert q["hv_v"].tolist() == [0.0] * 4 + [-34.0] * 3 and q["trigger"].tolist() == ["DCRC1pA 2"] * 4 + ["DCRC1pA 100"] * 3
     assert "hv_v" not in Dataset.open(spec).processed(metadata=False).quantities.fields            # nothing was written into the output
     table.write_text(table.read_text(encoding="utf-8").replace("-34.0", "-36.0"), encoding="utf-8")
     assert all(f.skipped for f in batch.run(spec, progress=None).files)                              # the files are not redone ...
-    assert Dataset.open(spec).processed().quantities["hv_v"].to_list() == [0.0] * 4 + [-36.0] * 3     # ... and the new value is there
+    assert Dataset.open(spec).processed().quantities["hv_v"].tolist() == [0.0] * 4 + [-36.0] * 3     # ... and the new value is there
 
 
 # ---- the output must not land in a Git repository
@@ -515,10 +514,10 @@ def test_the_baseline_step_writes_the_mean_and_the_deviation_of_the_window_and_a
     q = Dataset.open(spec).processed().quantities
     raw = parquet.read(files[0])
     window = raw.trace("A")[:, 10:1000]
-    np.testing.assert_allclose(q["A"]["baseline_mean"][:7], window.mean(axis=1), rtol=1e-12)
-    np.testing.assert_allclose(q["A"]["baseline_std"][:7], window.std(axis=1), rtol=1e-10)
-    np.testing.assert_allclose(q["A"]["baseline_mean"], q["A"]["adc_max"] - q["A"]["current_max"], rtol=1e-12)     # the baseline `peak` subtracts
-    assert "baseline_mean" not in q["Q"].fields if "Q" in q.fields else True                                       # role charge: not a phonon channel
+    np.testing.assert_allclose(q["A_baseline_mean"][:7], window.mean(axis=1), rtol=1e-12)
+    np.testing.assert_allclose(q["A_baseline_std"][:7], window.std(axis=1), rtol=1e-10)
+    np.testing.assert_allclose(q["A_baseline_mean"], q["A_adc_max"] - q["A_current_max"], rtol=1e-12)     # the baseline `peak` subtracts
+    assert "Q_baseline_mean" not in q                                       # role charge: not a phonon channel
 
 
 def test_the_integral_and_excursion_steps_agree_with_goldpan_on_the_toy_dataset(setup):
@@ -536,9 +535,9 @@ def test_the_integral_and_excursion_steps_agree_with_goldpan_on_the_toy_dataset(
     config = raw.detector.readout.config()
     # the integral is a sum of terms of both signs: compare with the size of the terms, not with the (possibly small) result
     scale = np.abs(x - x[:, 10:1000].mean(axis=1)[:, None]).sum(axis=1) * config.sample_period_s
-    np.testing.assert_allclose(q["A"]["integral"][:7], algorithms.integral(x, config), rtol=0, atol=1e-11 * scale.max())
-    np.testing.assert_allclose(q["A"]["max_deviation"][:7], quantities.max_deviation(x, config), rtol=1e-12)
-    np.testing.assert_allclose(q["A"]["excursion_ratio"][:7], quantities.excursion_ratio(x, config), rtol=1e-10)
+    np.testing.assert_allclose(q["A_integral"][:7], algorithms.integral(x, config), rtol=0, atol=1e-11 * scale.max())
+    np.testing.assert_allclose(q["A_max_deviation"][:7], quantities.max_deviation(x, config), rtol=1e-12)
+    np.testing.assert_allclose(q["A_excursion_ratio"][:7], quantities.excursion_ratio(x, config), rtol=1e-10)
 
 
 def test_the_rise_time_step_agrees_with_goldpan_and_its_levels_are_written_in_the_definition(setup):
@@ -552,7 +551,7 @@ def test_the_rise_time_step_agrees_with_goldpan_and_its_levels_are_written_in_th
     raw = parquet.read(files[0])
     from goldpan import algorithms
     expected = algorithms.rise_time(raw.trace("A"), raw.detector.readout.config(), lo=0.1, hi=0.9)
-    np.testing.assert_allclose(q["A"]["rise_time_s"][:7], expected, rtol=1e-12, equal_nan=True)
+    np.testing.assert_allclose(q["A_rise_time_s"][:7], expected, rtol=1e-12, equal_nan=True)
     write_spec(spec, files, steps=steps.replace("lo = 0.1\n", ""))                    # the levels have no default: a definition must write them
     with pytest.raises(TypeError):
         batch.run(spec, progress=None)
@@ -571,7 +570,7 @@ def test_workers_give_the_same_output_as_one_file_at_a_time(setup, tmp_path):
     assert report_many.workers == 3 and report_one.n_events == report_many.n_events == sum(n for _, _, n in dumps)
     assert [f.path for f in report_one.files] == [f.path for f in report_many.files]            # the order of the report is the order of the files
     a, b = Dataset.open(one).processed().quantities, Dataset.open(many).processed().quantities
-    assert a.to_list() == b.to_list()
+    assert a.equals(b)
     ledger = json.loads((tmp / "out_many" / batch.LEDGER).read_text(encoding="utf-8"))
     assert len(ledger["files"]) == len(files)                                                    # every file is in the ledger, none lost to a race
     assert all(f.skipped for f in batch.run(many, workers=3, progress=None).files)             # and the next run does nothing
@@ -604,8 +603,8 @@ def test_readahead_does_not_change_the_output_and_its_values_are_checked(setup, 
         write_spec(d, files, steps=None)
         d.write_text(d.read_text(encoding="utf-8").replace('output = "out"', f'output = "out_ra{k}"'), encoding="utf-8")
         batch.run(d, workers=2, readahead=ahead, progress=None)
-        outputs.append(Dataset.open(d).processed().quantities.to_list())
-    assert all(o == outputs[0] for o in outputs)
+        outputs.append(Dataset.open(d).processed().quantities)
+    assert all(o.equals(outputs[0]) for o in outputs)
     for bad in (-1, 1.5, True):
         with pytest.raises(ValueError, match="readahead must be"):
             batch.run(spec, readahead=bad, progress=None)
@@ -718,3 +717,21 @@ def test_an_output_without_a_status_file_is_read_without_a_warning(setup, recwar
     (tmp / "out" / "_goldsluice_status.json").unlink()                 # an output made before the file existed
     Dataset.open(spec).processed()
     assert not [w for w in recwarn if "did not finish" in str(w.message)]
+
+
+def test_the_definition_names_the_columns_and_a_step_can_rename(tmp_path):
+    files = make_raw(tmp_path / "raw")
+    spec = write_spec(tmp_path / "toy.dataset.toml", files)
+    text = spec.read_text(encoding="utf-8").replace('output = "out"', 'output = "out"\nnames = "{channel}{quantity}"')
+    spec.write_text(text.replace('channels = "role:phonon"', 'channels = "role:phonon"\nnames = { adc_max = "max" }'), encoding="utf-8")
+    batch.run(spec)
+    q = Dataset.open(spec).processed().quantities
+    assert "Amax" in q and "Bcurrent_max" in q and "A_adc_max" not in q
+
+
+def test_a_rename_of_a_quantity_the_step_does_not_give_is_an_error(tmp_path):
+    files = make_raw(tmp_path / "raw")
+    spec = write_spec(tmp_path / "toy.dataset.toml", files)
+    spec.write_text(spec.read_text(encoding="utf-8").replace('channels = "role:phonon"', 'channels = "role:phonon"\nnames = { nope = "x" }'), encoding="utf-8")
+    with pytest.raises(ValueError, match="renames"):
+        batch.run(spec, progress=None)

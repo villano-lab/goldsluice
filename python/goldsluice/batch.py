@@ -4,9 +4,9 @@
     python -m goldsluice check r76.dataset.toml          # read the definition and list what would be done
 
 or from Python, `goldsluice.batch.run("r76.dataset.toml")`. For every raw file the pulses are read in pieces by the source's
-adapter (`goldpan.adapters`), every step is applied to the channels it names with the Rust kernels, and the quantities (one record
+adapter (`goldpan.adapters`), every step is applied to the channels it names with the Rust kernels, and the quantities (one column
 per channel, keyed by series, dump and event, plus what the adapter knows about each event such as `trigger_type`, **without** the pulses) are written into the output dataset of the definition, a
-goldpan Parquet dataset that `goldpan.dataset.Dataset.processed()` reads (or, with `output_format = "root"`, RQ-style ROOT files
+goldpan Parquet dataset that `goldpan.rqdata.load(..., definition=...)` reads (or, with `output_format = "root"`, RQ-style ROOT files
 under our names, written by `goldpan.adapters.rq_root.write` and read with `rq_root.read`; needs `goldsluice[root]`). A ledger, `_goldsluice.json` in the output folder, records
 for each raw file what was done, with what, and how long it took, so that a second run only does what changed: a file is skipped only
 if its fingerprint (the definition), its stamp (the raw file) **and** the revisions of the algorithms and of the reader that made the output are
@@ -33,7 +33,7 @@ it processes anything. `replace=True` (`--replace`) is the way on: it moves the 
 (nothing is deleted), and starts a clean one, so a stopped run leaves a folder that has only files of the new detector, and the next run
 carries on in it. It does nothing when the detector is the same. Every run writes `_goldsluice_status.json` into the output folder:
 `{"state": "running", ...}` when it starts and `{"state": "complete", ...}` when every raw file has been processed; if the run stops the state
-stays `running`, and `goldpan.dataset.Dataset.processed()` warns that the output may be incomplete.
+stays `running`, and reading it with goldpan warns that the output may be incomplete.
 
 Processed data must not end up in a Git repository: `check` and `run` refuse an output folder that lies inside a Git working tree
 and whose data files that tree does not ignore (`check_output_location`; `allow_output_in_repo=True`, or `--allow-output-in-repo`
@@ -57,14 +57,13 @@ LEDGER = "_goldsluice.json"
 
 def _goldpan():
     try:
-        import awkward as ak
         from goldpan import dataset
         from goldpan.adapters import parquet
         from goldpan.data import Events
     except ImportError as e:
-        raise ImportError(f"batch mode needs goldpan (and awkward, pyarrow): {e}. Install it with `pip install goldsluice[batch]` "
+        raise ImportError(f"batch mode needs goldpan (and pyarrow): {e}. Install it with `pip install goldsluice[batch]` "
                           f"or, in the repository, `pip install -e ./python[parquet]`") from None
-    return ak, dataset, parquet, Events
+    return dataset, parquet, Events
 
 
 def _versions() -> dict:
@@ -216,7 +215,7 @@ def check_output_location(out: Path, output_format: str = "parquet") -> None:
 def check(spec_path, *, allow_output_in_repo: bool = False) -> list:
     """Read the definition and return what `run` would look at, as `[(source name, path), ...]`; raises on any problem (an unknown
     algorithm, a pattern that matches nothing, a bad readout, an output folder inside a Git working tree that does not ignore it)."""
-    _, dataset, _, _ = _goldpan()
+    dataset, _, _ = _goldpan()
     spec = dataset.load(spec_path)
     if not spec.steps:
         raise ValueError(f"{spec.path}: no [[processing]] steps: nothing to run")
@@ -254,7 +253,7 @@ def run(spec_path, *, chunk: int = 1000, force: bool = False, backend: str = "ru
         raise ValueError("workers must be a whole number of at least 1")
     if readahead is not None and (not isinstance(readahead, int) or isinstance(readahead, bool) or readahead < 0):
         raise ValueError("readahead must be a whole number of at least 0")
-    ak, dataset, parquet, Events = _goldpan()
+    dataset, parquet, Events = _goldpan()
     todo = check(spec_path, allow_output_in_repo=allow_output_in_repo)
     spec = dataset.load(spec_path)
     out = spec.output
@@ -333,14 +332,13 @@ def run(spec_path, *, chunk: int = 1000, force: bool = False, backend: str = "ru
         for ev in dataset.read_raw(source, path, chunk=chunk):
             fr.read_s += time.perf_counter() - t0
             keys = ("series", "dump", "event")                   # the key first, then what the adapter knows about each event (trigger_type, ...)
-            columns = {k: ev.quantities[k] for k in keys + tuple(f for f in ak.fields(ev.quantities) if f not in keys)}
-            per_channel = {}
+            columns = {k: ev.quantities[k] for k in keys + tuple(f for f in ev.quantities if f not in keys)}
             traces = {}                                          # (step name, channel) -> the trace a transform gave, for this chunk
             for step in spec.steps:
                 if not step.applies_to(source.name):
                     continue
                 params = step.resolve(ev.detector.readout.segment("main").config)
-                for ch in step.channel_names(ev.detector, *([spec.groups] if hasattr(spec, "groups") else [])):
+                for ch in step.channel_names(ev.detector, spec.groups):
                     if step.input is None:
                         data = ev.trace(ch)
                     elif (step.input, ch) in traces:
@@ -354,16 +352,16 @@ def run(spec_path, *, chunk: int = 1000, force: bool = False, backend: str = "ru
                     if kind(step.algorithm) == TRACE:
                         traces[(step.name, ch)] = result["trace"]
                         continue
-                    record = per_channel.setdefault(ch, {})
+                    unknown = sorted(set(step.names) - set(result))
+                    if unknown:
+                        raise ValueError(f"{path}: the step with algorithm {step.algorithm!r} renames {unknown}, which it does not give "
+                                         f"(it gives {sorted(result)})")
                     for name, values in result.items():
-                        name = name + step.suffix
-                        if name in record:
-                            raise ValueError(f"{path}: channel {ch!r} gets {name!r} from two steps; "
-                                             f"each quantity must come from one step")
-                        record[name] = values
-            for ch, record in per_channel.items():
-                columns[ch] = ak.zip({k: ak.Array(v) for k, v in record.items()}, depth_limit=1)
-            pieces.append(Events(ev.detector, {}, ak.Array(columns), {}))
+                        column = spec.column_name(step, ch, name)
+                        if column in columns:
+                            raise ValueError(f"{path}: two steps give {column!r}; each quantity must come from one step")
+                        columns[column] = values
+            pieces.append(Events(ev.detector, {}, columns, {}))
             t0 = time.perf_counter()
         if not pieces:
             raise ValueError(f"{path}: the adapter returned no events")
@@ -382,8 +380,8 @@ def run(spec_path, *, chunk: int = 1000, force: bool = False, backend: str = "ru
         else:
             parquet.write(events, out)                        # updates the manifest under its own lock
         fr.write_s = time.perf_counter() - t2
-        series_dumps = sorted({f"{s}_{d}" for s, d in zip(events.quantities["series"].to_list(),
-                                                          events.quantities["dump"].to_list())})
+        series_dumps = sorted({f"{s}_{d}" for s, d in zip(events.quantities["series"].tolist(),
+                                                          events.quantities["dump"].tolist())})
         entry = {"fingerprint": fp, "stamp": stamp, "n_events": fr.n_events, "version": __version__,
                  "versions": versions, "revisions": revisions, "series_dumps": series_dumps,
                  "seconds": {"read": fr.read_s, "write": fr.write_s, **fr.compute_s}}
