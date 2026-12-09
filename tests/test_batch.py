@@ -11,6 +11,7 @@ import awkward as ak
 from goldpan.adapters import parquet
 from goldpan.config import PulseConfig
 from goldpan.data import ChannelInfo, Detector, Events, Readout
+from goldpan import dataset
 from goldpan.dataset import Dataset, output_status as dataset_status
 
 from goldsluice import batch
@@ -258,6 +259,10 @@ def test_a_batch_run_can_write_rq_style_root_files_with_our_names(tmp_path):
         Dataset.open(spec).processed()
 
 
+needs_format_9 = pytest.mark.skipif(getattr(dataset, "FORMAT_VERSION", 0) < 9, reason="needs goldpan 0.4 (dataset format 9)")
+
+
+@needs_format_9
 def test_root_output_uses_the_layout_of_the_definition(tmp_path):
     pytest.importorskip("uproot")
     from goldpan.adapters import rq_root
@@ -273,6 +278,7 @@ def test_root_output_uses_the_layout_of_the_definition(tmp_path):
         rq_root.read(tmp_path / "out", detector=3)                                      # the default names are not in these files
 
 
+@needs_format_9
 def test_a_step_can_name_a_group_of_the_definition(tmp_path):
     files = make_raw(tmp_path / "raw")
     spec = write_spec(tmp_path / "toy.dataset.toml", files)

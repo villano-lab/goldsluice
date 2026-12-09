@@ -12,7 +12,7 @@ goldsluice was the folder `goldsluice/` of [NSDF-Data](https://github.com/villan
 
 ### Changed
 
-- **Breaking, with goldpan 0.4:** the default names inside ROOT output are `rq/events`, `rq/det<N>` and `series`, `dump`, `event` (they were `rqDir/eventTree`, `rqDir/zip<N>`, `SeriesNumber`, `DumpNumber`, `EventNumber`). To keep the old names write `root_layout = { directory = "rqDir", event_tree = "eventTree", detector_tree = "zip{n}", series = "SeriesNumber", dump = "DumpNumber", event = "EventNumber" }` under `[dataset]`. goldsluice now needs goldpan 0.4 or later.
+- **Breaking with goldpan 0.4:** the default names inside ROOT output are `rq/events`, `rq/det<N>` and `series`, `dump`, `event` (they were `rqDir/eventTree`, `rqDir/zip<N>`, `SeriesNumber`, `DumpNumber`, `EventNumber`). To keep the old names write `root_layout = { directory = "rqDir", event_tree = "eventTree", detector_tree = "zip{n}", series = "SeriesNumber", dump = "DumpNumber", event = "EventNumber" }` under `[dataset]`. (`root_layout` and `[groups]` need goldpan 0.4; with goldpan 0.3 nothing changes.)
 
 ## [0.1.3] - 2026-11-06
 
