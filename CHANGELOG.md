@@ -8,6 +8,7 @@ goldsluice was the folder `goldsluice/` of [NSDF-Data](https://github.com/villan
 
 ### Added
 
+- The diagram of how gold* fits together, in the documentation and the README.
 - The definition names the quantities: `[dataset] names` (default `{channel}_{quantity}`) and a step's `names = { adc_max = "max" }` (goldpan 0.4, dataset format 10).
 - ROOT output follows `[dataset] root_layout` of the definition (goldpan 0.4, dataset format 9): the names of the directory, the trees and the keys, so an analysis can read it under its own names. A step's `channels` may be a group of the definition's `[groups]` table.
 
