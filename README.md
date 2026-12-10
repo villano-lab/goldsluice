@@ -3,6 +3,12 @@
 Fast pulse-reduction kernels in Rust, with a **Python mirror of every algorithm**. It is the reduction half of the pair that
 [`goldpan`](https://github.com/villano-lab/goldpan) (analysis) belongs to. It was `goldsluice/` of [NSDF-Data](https://github.com/villano-lab/NSDF-Data) until 2026-11-05 (the history is kept), and `goldsluice` and `goldpan` are published on PyPI. **Install it:** `python -m pip install goldsluice` (a wheel for Windows, macOS and Linux; no Rust needed), with `goldsluice[batch]` for batch mode. **Documentation:** https://villano-lab.github.io/goldsluice/ (the reference is read from the docstrings). To work on it: `CONTRIBUTING.md`. It is in its first steps: ten algorithms, `peak`, `max_time`, `baseline`, `integral`, `window_integral`, `excursion`, `rise_time` and `rise_crossing` (issue 155), which reduce a trace to numbers, and two that return a trace, `subtract_line` and `lowpass`.
 
+## How gold* fits together
+
+![How gold* fits together](https://raw.githubusercontent.com/villano-lab/goldsluice/develop/docs/gold-star.svg)
+
+goldpan, goldsluice and goldmap are together **gold\*** ("gold star"). What the parts are: [How gold* fits together](https://github.com/villano-lab/goldsluice/blob/develop/docs/gold-star.md).
+
 ```python
 from goldsluice import run, compare
 
