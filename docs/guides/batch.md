@@ -92,22 +92,24 @@ suffix = "_lp"                     # adc_max_lp, current_max_lp
 # glitch_samples, pretrigger_samples, amps_per_adc ...
 ```
 
-**Several sources, and different steps for each.** A definition can have several `[[sources]]`, each with its own files, format and `detector` (from the registry), so raw data from detectors that are wired differently go through one definition. Every step runs on every source, and `channels = "role:phonon"` means each detector's own phonon channels. When the detectors need different processing, a step names the sources it runs on: `sources = ["ge"]`. A step without `sources` runs on all of them. A step that reads a filter (`input`) must run on a subset of the filter's sources, and every source needs at least one step. A source's files are redone only when the steps that run on it change. The sources' different quantities read back together as records with different fields, so pick a source's rows by `series` first. `output_format = "root"` is for one detector only.
+**Several sources, and different steps for each.** A definition can have several `[[sources]]`, each with its own files, format and `detector` (from the registry), so raw data from detectors that are wired differently go through one definition. Every step runs on every source, and `channels = "role:phonon"` means each detector's own phonon channels. When the detectors need different processing, a step names the sources it runs on: `sources = ["ge"]`. A step without `sources` runs on all of them. A step that reads a filter (`input`) must run on a subset of the filter's sources, and every source needs at least one step. A source's files are redone only when the steps that run on it change. Read back together, a quantity that a source's steps do not give is NaN for that source's events. `output_format = "root"` is for one detector only.
 
-**Run metadata.** Facts about whole series (high voltage, trigger setting) that an analysis needs for every event go in a small CSV, one row per series, with a `series` column and any others (`hv_v`, `trigger_value`, ...; see [`examples/r76.series.csv`](https://github.com/villano-lab/goldsluice/blob/develop/examples/r76.series.csv)). The definition only references it: `metadata = "r76.series.csv"` under `[dataset]` (relative to the definition file; later it may name a database instead). The values are **joined when the data are read**: `Dataset.processed()` adds one column per column of the table to every event, so a change of a value never redoes a file, and `goldsluice run` does not write them. A series with events that is not in the table is an error that names it; so is a column named like a quantity or a channel; `processed(metadata=False)` leaves them out. For events you already have, `goldpan.runmeta.per_event(series, table)` gives one value per event and `groups(series, table, by=("hv_v", "trigger_value"))` the events of each chunk.
+**Run metadata.** Facts about whole series (high voltage, trigger setting) that an analysis needs for every event go in a small CSV, one row per series, with a `series` column and any others (`hv_v`, `trigger_value`, ...; see [`examples/r76.series.csv`](https://github.com/villano-lab/goldsluice/blob/develop/examples/r76.series.csv)). The definition only references it: `metadata = "r76.series.csv"` under `[dataset]` (relative to the definition file; later it may name a database instead). The values are **joined when the data are read**: `Dataset.read()` and `rqdata.load` add one column per column of the table to every event, so a change of a value never redoes a file, and `goldsluice run` does not write them. A series with events that is not in the table is an error that names it; so is a column named like a quantity or a channel; `rqdata.load(..., metadata=False)` leaves them out. For events you already have, `goldpan.runmeta.per_event(series, table)` gives one value per event and `groups(series, table, by=("hv_v", "trigger_value"))` the events of each chunk.
 
 ## 3. Read it back with goldpan
 
 ```python
 from goldpan.dataset import Dataset
+from goldpan import rqdata
 
-ds = Dataset.open("r76.dataset.toml")
-ev = ds.read()         # the pulses with the processed quantities: one Events
-q = ds.processed()     # only the processed quantities, no pulses: small, fast
-ev.quantities["Side2pC"]["current_max"]    # a record per channel, a field per output
+ev = Dataset.open("r76.dataset.toml").read()      # the pulses with the processed quantities: one Events
+ev.quantities["Side2pC_current_max"]              # one column per channel and quantity
+
+rq = rqdata.load("07221203_2025", ["Side2pC_current_max"], definition="r76.dataset.toml")   # the quantities only: small, fast
+rq["Side2pC_current_max"]                         # an RQData, the structure the cuts take
 ```
 
-`ds.iter_events()` gives one `Events` per raw file (for a dataset larger than memory); `ds.read(processed=False)` gives only the pulses. Both packages read the *same* file, so a notebook and a batch job cannot disagree about what the dataset is. Reading before the batch run raises an error that names the command to run.
+`ds.iter_events()` gives one `Events` per raw file (for a dataset larger than memory); `ds.read(processed=False)` gives only the pulses. Both packages read the *same* files, so a notebook and a batch job cannot disagree about what the dataset is. Reading before the batch run raises an error that names the command to run.
 
 ## 4. What is written, and what makes it run again
 
@@ -123,7 +125,23 @@ Any other tool that reads Parquet (pandas, Polars, DuckDB) opens these files. Ea
 
 ## 5. Adding steps
 
-Add another `[[processing]]` table. Each quantity must come from **one** step (two steps giving `Side2pC.adc_max` is an error that names it); different algorithms add different fields to the same channel's record. Use `channels = ["Side2pC"]` to process only some channels. For an algorithm that does not exist yet, write its Python mirror and Rust kernel (the {doc}`algorithm page <algorithm>`): `algorithms` lists it as soon as it is registered.
+Add another `[[processing]]` table. Each quantity must come from **one** step (two steps giving `Side2pC_adc_max` is an error that names it). Use `channels = ["Side2pC"]` to process only some channels. For an algorithm that does not exist yet, write its Python mirror and Rust kernel (the {doc}`algorithm page <algorithm>`): `algorithms` lists it as soon as it is registered.
+
+### The names of the quantities
+
+A quantity is the column `<channel>_<quantity>` (`Side2pC_adc_max`), in Parquet and in ROOT. To write other names, set a pattern under `[dataset]`, and rename single quantities in their step:
+
+```toml
+[dataset]
+names = "{channel}{quantity}"      # no underscore, as the collaboration writes it
+
+[[processing]]
+algorithm = "peak"
+channels = "role:phonon"
+names = { adc_max = "max" }        # PAS1max instead of PAS1adc_max
+```
+
+A `suffix` of the step comes after the new name. Changing a name changes the output, so the files are redone.
 
 ## 6. ROOT files instead of Parquet
 
@@ -137,16 +155,15 @@ output_format = "root"             # "parquet" is the default
 root_detector = 1                  # N of the zip<N> tree: required, never assumed
 ```
 
-There is one file per series and dump, `<series>_<dump>.root`, with `rq/events` (`series`, `dump`, `event`) and `rq/det<N>` row-aligned, every branch a `double`, as in the real RQ files. The branches keep **our names**, `Side2pC_adc_max` and not the collaboration's `PAS1max`: ROOT is only the container. The provenance of the run is stored as the string `infoDir/goldsluice`. The ledger, the chunks and the output-location guard work as for Parquet.
+There is one file per series and dump, `<series>_<dump>.root`, with `rq/events` (`series`, `dump`, `event`) and `rq/det<N>` row-aligned, every branch a `double`, as in the real RQ files. The branches have the names of the definition (see above): `Side2pC_adc_max` unless it says otherwise. The provenance of the run is stored as the string `infoDir/goldsluice`. The ledger, the chunks and the output-location guard work as for Parquet.
 
-Read the files back with the RQ reader of goldpan (`Dataset.processed()` reads Parquet output only, and says so):
+Read the files back with `rqdata.load`, which reads Parquet and ROOT output alike:
 
 ```python
-from pathlib import Path
-from goldpan.adapters import rq_root
+from goldpan import rqdata
 
-t = rq_root.read(Path.home() / "goldsluice-output" / "r76-root", detector=1)
-t["Side2pC_adc_max"]        # one record per event
+rq = rqdata.load("07221203_2025", ["Side2pC_adc_max"], definition="r76.dataset.toml")
+rq["Side2pC_adc_max"]        # one value per event
 ```
 
 To give the directory, the trees and the keys other names, add `root_layout` under `[dataset]` and read with the same names (`layout=` of `rq_root.read`, or `[rq.layout]` of an analysis):
@@ -174,6 +191,5 @@ The keys you leave out keep the defaults.
 | `has the batch run covered this file` | New raw files were added after the last run; run again. |
 | `inside the Git working tree` | The `output` folder is in a repository that does not ignore it: write it elsewhere (`~/goldsluice-output/...`), ignore it, or pass `--allow-output-in-repo`. |
 | `needs root_detector` | `output_format = "root"` without the number of the `zip<N>` tree. |
-| `rq_root.read` (from `processed()`) | The output is ROOT: read it with `rq_root.read`, not `Dataset.processed()`. |
 
 The numbers in `current_max` are in **ADC counts times `amps_per_adc`**: a placeholder of `1.0`, as in the example file, gives counts.

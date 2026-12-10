@@ -1,6 +1,7 @@
 """Batch mode with a step that names its sources (definition format 7): different processing for different sources."""
 import json
 
+import numpy as np
 import pytest
 
 pytest.importorskip("goldpan")
@@ -41,9 +42,10 @@ def test_each_source_runs_only_the_steps_that_apply_to_it(two):
     report = batch.run(spec, progress=None)
     assert used(report) == {"S1_F0001.parquet": {"peak"}, "S2_F0001.parquet": {"baseline"}}
     q = Dataset.open(spec).processed().quantities
-    rows = {name: q[q["series"] == name]["A"].to_list() for name in ("S1", "S2")}
-    assert set(rows["S1"][0]) == {"adc_max", "current_max"}                                         # S1 got the peak and nothing else
-    assert set(rows["S2"][0]) == {"baseline_mean", "baseline_std"}                                  # S2 got the baseline and nothing else
+    got = {name: {k[2:] for k, v in q.take(q["series"] == name).items() if k.startswith("A_") and not np.isnan(v).any()}
+           for name in ("S1", "S2")}
+    assert got["S1"] == {"adc_max", "current_max"}                          # S1 got the peak and nothing else (the other columns are NaN)
+    assert got["S2"] == {"baseline_mean", "baseline_std"}                   # S2 got the baseline and nothing else
 
 
 def test_a_step_without_sources_still_runs_on_all_of_them(two):

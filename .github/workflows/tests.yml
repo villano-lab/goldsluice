@@ -64,7 +64,8 @@ jobs:
       - name: Build the wheel and install it with goldpan from PyPI
         run: |
           python -m pip install maturin pytest numpy
-          python -m pip install "goldpan[parquet]>=0.3"          # batch mode reads datasets with goldpan
+          # until goldpan 0.4.0 is released: its develop branch (then back to "goldpan[parquet]>=0.4", here and in pyproject.toml)
+          python -m pip install "goldpan[parquet] @ git+https://github.com/villano-lab/goldpan@develop"
           maturin build --release --out dist
           python -m pip install --no-index --find-links dist goldsluice
 

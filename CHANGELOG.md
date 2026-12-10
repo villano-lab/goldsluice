@@ -8,11 +8,13 @@ goldsluice was the folder `goldsluice/` of [NSDF-Data](https://github.com/villan
 
 ### Added
 
+- The definition names the quantities: `[dataset] names` (default `{channel}_{quantity}`) and a step's `names = { adc_max = "max" }` (goldpan 0.4, dataset format 10).
 - ROOT output follows `[dataset] root_layout` of the definition (goldpan 0.4, dataset format 9): the names of the directory, the trees and the keys, so an analysis can read it under its own names. A step's `channels` may be a group of the definition's `[groups]` table.
 
 ### Changed
 
-- **Breaking with goldpan 0.4:** the default names inside ROOT output are `rq/events`, `rq/det<N>` and `series`, `dump`, `event` (they were `rqDir/eventTree`, `rqDir/zip<N>`, `SeriesNumber`, `DumpNumber`, `EventNumber`). To keep the old names write `root_layout = { directory = "rqDir", event_tree = "eventTree", detector_tree = "zip{n}", series = "SeriesNumber", dump = "DumpNumber", event = "EventNumber" }` under `[dataset]`. (`root_layout` and `[groups]` need goldpan 0.4; with goldpan 0.3 nothing changes.)
+- **Needs goldpan 0.4.** The output is one flat column per quantity (`Side2pC_adc_max`), in Parquet too (goldpan's Parquet format 2); `Events.quantities` is a flat `RQData`. Read quantities with `rqdata.load(series, rqs, definition=...)`. Output made with goldpan 0.3 is still read.
+- **Breaking with goldpan 0.4:** the default names inside ROOT output are `rq/events`, `rq/det<N>` and `series`, `dump`, `event` (they were `rqDir/eventTree`, `rqDir/zip<N>`, `SeriesNumber`, `DumpNumber`, `EventNumber`). To keep the old names write `root_layout = { directory = "rqDir", event_tree = "eventTree", detector_tree = "zip{n}", series = "SeriesNumber", dump = "DumpNumber", event = "EventNumber" }` under `[dataset]`.
 
 ## [0.1.3] - 2026-11-06
 
