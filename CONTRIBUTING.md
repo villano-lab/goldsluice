@@ -19,7 +19,7 @@ Rules:
 - Delete a branch only after it is merged, and only one you made.
 - A change a user would notice gets a line under `[Unreleased]` in `CHANGELOG.md`.
 - Only a `release/*` or `hotfix/*` branch changes the version or renames `[Unreleased]`. The version is written in **three places** that must agree: `Cargo.toml`, `pyproject.toml` and `__version__` in `python/goldsluice/__init__.py` (`tests/test_version.py` checks it; `Cargo.lock` follows `Cargo.toml` when you build).
-- The tests run on Linux, Windows and macOS for every pull request: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then the wheel built with maturin and `python -m pytest tests`. All must pass.
+- The tests run on Linux and Windows for every pull request, and on macOS after the merge into `develop` or `main` (and weekly; check that run, and fix a failure there with a new pull request): `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then the wheel built with maturin and `python -m pytest tests`. All must pass.
 
 ## Building and testing on your computer
 
