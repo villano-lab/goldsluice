@@ -128,7 +128,7 @@ cargo fmt
 
 `tests/test_parity.py` needs nothing from you: it finds the new algorithm and checks that it has both versions, that they agree on `cases()` to a relative `1e-12`, that both refuse `bad_cases()` with the **same message**, and that they agree with goldpan. A failure names the algorithm and the output.
 
-**Step 5. Time it and open the pull request.** `compare("max_time", ...)` and `cargo bench`; put both numbers, and the checklist of [`PORTING.md`](https://github.com/villano-lab/goldsluice/blob/develop/PORTING.md), in the pull request, with a line under `[Unreleased]` in `CHANGELOG.md`. The pull request goes into `develop` like any other ([`AGENTS.md`](https://github.com/villano-lab/goldsluice/blob/develop/AGENTS.md)); a workflow builds and tests it on Windows, macOS and Linux.
+**Step 5. Time it and open the pull request.** `compare("max_time", ...)` and `cargo bench`; put both numbers, and the checklist of [`PORTING.md`](https://github.com/villano-lab/goldsluice/blob/develop/PORTING.md), in the pull request, with a line under `[Unreleased]` in `CHANGELOG.md`. The pull request goes into `develop` like any other ([`AGENTS.md`](https://github.com/villano-lab/goldsluice/blob/develop/AGENTS.md)); a workflow builds and tests it on Windows and Linux, and on macOS after the merge.
 
 ## 5. The traps the example met
 

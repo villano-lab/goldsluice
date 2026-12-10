@@ -5,6 +5,8 @@ name: tests
 # Rust is already on the runners. Batch mode reads datasets with goldpan, which comes from PyPI (pyproject.toml, extra `batch`).
 # A test also needs a folder of detector records, which is data in NSDF-Data and not part of the package, so the job checks out NSDF-Data
 # (`main`) for its registry/ folder only. A weekly run tells when a new release of goldpan or numpy breaks goldsluice.
+# Pull requests run Linux and Windows only: GitHub's macOS machines often take many minutes to start. macOS runs after the merge
+# (push to develop or main), weekly, and by hand (Run workflow).
 
 on:
   pull_request:
@@ -27,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
